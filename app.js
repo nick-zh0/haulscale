@@ -63,13 +63,23 @@
     return !!(CAT[catId] || CAT.other).bd;
   }
 
+  /* Herkunft des Gewichts:
+     real   = im Oopbuy-Lager gewogen
+     manual = von Hand eingetragen
+     oop    = Oopbuy-Daten von früheren Käufen derselben Variante (bzw. des Produkts)
+     est    = Schätzung nach Kategorie */
+  const srcOf = it => it.weightSrc || (it.weightReal ? 'manual' : 'est');
+
   /* Gewicht pro Stück, wie es in die Rechnung eingeht.
-     Echt gewogene Items (aus dem Oopbuy-Lager) enthalten die Box schon. */
+     Nur Schätzungen bekommen die Box dazu – gemessene Gewichte enthalten sie schon. */
   function unitWeight(it) {
     const base = it.weight || 0;
-    if (it.weightReal || !it.box) return base;
+    if (srcOf(it) !== 'est' || !it.box) return base;
     return base + (CAT[it.category] || CAT.other).bx;
   }
+
+  /* Gewichte von Oopbuy kommen in Gramm; sehr kleine Werte sind vermutlich kg. */
+  const toGrams = v => { const n = Number(v) || 0; return n > 0 && n < 30 ? Math.round(n * 1000) : Math.round(n); };
 
   /* ---------- state ---------- */
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -211,10 +221,14 @@
     const thumb = img
       ? `<img class="thumb" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" width="52" height="52">`
       : `<span class="thumb"><svg class="ic"><use href="#i-box"/></svg></span>`;
-    const w = it.weightReal
-      ? `<span class="w-real" title="Echtes Gewicht">${weight(unitWeight(it) * q)}</span>`
-      : `<span class="w-est" title="Geschätzt">~${weight(unitWeight(it) * q)}</span>`;
-    const boxTag = it.box && !it.weightReal ? `<span>+ Box</span>` : '';
+    const src = srcOf(it);
+    const wv = weight(unitWeight(it) * q);
+    const w = src === 'real' ? `<span class="w-real" title="Im Oopbuy-Lager gewogen">${wv} gewogen</span>`
+      : src === 'manual' ? `<span class="w-real" title="Von Hand eingetragen">${wv}</span>`
+      : src === 'oop' ? `<span class="w-oop" title="Gewicht aus früheren Oopbuy-Käufen${it.weightNote ? ' – ' + esc(it.weightNote) : ''}">≈${wv} Oopbuy</span>`
+      : `<span class="w-est" title="Geschätzt nach Kategorie">~${wv} geschätzt</span>`;
+    const boxTag = it.box && src === 'est' ? `<span>+ Box</span>` : '';
+    const stage = it.stage === 'stored' ? '<span class="stage">im Lager</span>' : it.stage === 'transit' ? '<span class="stage">unterwegs ins Lager</span>' : '';
     const rate = state.settings.rate.value || FALLBACK_RATE;
     const unassigned = !state.persons.some(p => p.id === it.personId);
     const assign = unassigned && !it.removed
@@ -228,8 +242,8 @@
         <span style="min-width:0">
           <div class="item-title">${esc(it.name || 'Ohne Namen')}</div>
           ${it.variant ? `<div class="item-variant">${esc(it.variant)}</div>` : ''}
-          <div class="item-facts">${w}${q > 1 ? `<span>×${q}</span>` : ''}${boxTag}<span>${esc(cat.label)}</span></div>
-          ${it.removed ? '<span class="flag">Nicht mehr im Oopbuy-Warenkorb – antippen zum Löschen</span>' : ''}
+          <div class="item-facts">${w}${q > 1 ? `<span>×${q}</span>` : ''}${boxTag}${stage}</div>
+          ${it.removed ? '<span class="flag">Nicht mehr bei Oopbuy gefunden – antippen zum Löschen</span>' : ''}
         </span>
         <span class="item-price"><strong>${chf((it.price || 0) * q * rate).replace('CHF', '').trim()}</strong><small>${cny((it.price || 0) * q)}</small></span>
       </button>
@@ -252,8 +266,10 @@
       </div>`;
       return;
     }
-    const est = state.items.filter(i => !i.removed && !i.weightReal).length;
-    $('#items-hint').textContent = est ? `~ = geschätzt (${est})` : 'Alle Gewichte echt';
+    const act = state.items.filter(i => !i.removed);
+    const nEst = act.filter(i => srcOf(i) === 'est').length;
+    const nOop = act.filter(i => srcOf(i) === 'oop').length;
+    $('#items-hint').textContent = nEst ? `${nEst} geschätzt${nOop ? ` · ${nOop} Oopbuy` : ''}` : nOop ? `${nOop} mit Oopbuy-Daten` : 'Alle Gewichte gemessen';
 
     const out = [];
     const removed = state.items.filter(i => i.removed);
@@ -324,7 +340,8 @@
   const itemForm = $('#form-item');
   let editingItem = null;
   let itemPerson = null;
-  let weightTouched = false;
+  let weightSrc = 'est';
+  let origWeight = null;
   let boxTouched = false;
 
   $('#item-category').innerHTML = CATEGORIES.map(c => `<option value="${c.id}">${esc(c.label)} · ~${weight(c.g)}${c.bd ? ' + Box' : ''}</option>`).join('');
@@ -344,14 +361,18 @@
     const p = num(f.price.value);
     $('#item-price-chf').textContent = p ? `≈ ${chf(p * rate)}${q > 1 ? ` · total ${chf(p * q * rate)}` : ''}` : '';
     const cat = CAT[f.category.value] || CAT.other;
-    const boxEl = f.box;
-    boxEl.disabled = weightTouched;
-    $('#item-box-help').textContent = weightTouched
-      ? 'Das echte Gewicht aus dem Lager enthält die Box schon.'
+    const measured = weightSrc !== 'est';
+    f.box.disabled = measured;
+    $('#item-box-help').textContent = measured
+      ? 'Ist im Gewicht schon drin.'
       : `+ ${weight(cat.bx)} pro Stück für Box, Hülle oder Dustbag.`;
-    $('#item-weight-help').innerHTML = weightTouched
-      ? `Echtes Gewicht. <button type="button" class="text-btn" data-action="use-estimate" style="min-height:0;padding:0;margin:0">Schätzung (${weight(cat.g)}) verwenden</button>`
-      : `Geschätzt für ${esc(cat.label)}, ohne Box. Trag das echte Gewicht ein, sobald Oopbuy es nach der Ankunft im Lager anzeigt.`;
+    const back = `<button type="button" class="text-btn" data-action="use-estimate" style="min-height:0;padding:0;margin:0">Schätzung (${weight(cat.g)}) verwenden</button>`;
+    const note = editingItem && editingItem.weightNote ? ' (' + esc(editingItem.weightNote) + ')' : '';
+    $('#item-weight-help').innerHTML =
+      weightSrc === 'real' ? 'Im Oopbuy-Lager gewogen – genau.'
+      : weightSrc === 'oop' ? `Aus früheren Oopbuy-Käufen${note}. Wird beim Import im Lager durch das gewogene Gewicht ersetzt.`
+      : weightSrc === 'manual' ? `Von dir eingetragen. ${back}`
+      : `Geschätzt für ${esc(cat.label)}, ohne Box. Oopbuy hatte keine Daten – trag das Gewicht ein, wenn du es kennst.`;
   }
 
   function openItem(id) {
@@ -365,8 +386,9 @@
     f.price.value = it && it.price ? it.price : '';
     f.qty.value = it ? Math.max(1, it.qty | 0) : 1;
     f.category.value = it ? (CAT[it.category] ? it.category : 'other') : 'other';
-    weightTouched = !!(it && it.weightReal);
+    weightSrc = it ? srcOf(it) : 'est';
     f.weight.value = it ? Math.round(it.weight || 0) : CAT.other.g;
+    origWeight = f.weight.value;
     f.box.checked = it ? !!it.box : CAT.other.bd;
     boxTouched = !!it;
     itemPerson = it ? (state.persons.some(p => p.id === it.personId) ? it.personId : null) : (state.persons.length === 1 ? state.persons[0].id : null);
@@ -379,18 +401,18 @@
 
   itemForm.addEventListener('input', e => {
     const f = itemForm.elements;
-    if (e.target === f.name && !editingItem && !weightTouched) {
+    if (e.target === f.name && !editingItem && weightSrc === 'est') {
       const g = guessCategory(f.name.value);
       if (g !== f.category.value) { f.category.value = g; f.weight.value = CAT[g].g; }
       if (!boxTouched) f.box.checked = guessBox(f.name.value, f.category.value);
     }
-    if (e.target === f.weight) weightTouched = true;
+    if (e.target === f.weight) weightSrc = f.weight.value === origWeight && editingItem ? srcOf(editingItem) : 'manual';
     if (e.target === f.name) f.name.closest('.field').classList.remove('invalid');
     updateItemHelpers();
   });
   itemForm.addEventListener('change', e => {
     const f = itemForm.elements;
-    if (e.target === f.category && !weightTouched) f.weight.value = CAT[f.category.value].g;
+    if (e.target === f.category && weightSrc === 'est') f.weight.value = CAT[f.category.value].g;
     if (e.target === f.category && !boxTouched) f.box.checked = !!CAT[f.category.value].bd;
     if (e.target === f.box) boxTouched = true;
     updateItemHelpers();
@@ -407,8 +429,9 @@
     }
     if (e.target.closest('[data-action="use-estimate"]')) {
       const f = itemForm.elements;
-      weightTouched = false;
+      weightSrc = 'est';
       f.weight.value = CAT[f.category.value].g;
+      origWeight = null;
       updateItemHelpers();
     }
   });
@@ -424,7 +447,8 @@
       qty: Math.max(1, num(f.qty.value, 1) | 0),
       category: f.category.value,
       weight: Math.max(0, num(f.weight.value)),
-      weightReal: weightTouched,
+      weightSrc,
+      weightReal: weightSrc === 'manual' || weightSrc === 'real',
       box: f.box.checked,
       personId: itemPerson,
     };
@@ -499,10 +523,52 @@
     return location.origin + location.pathname.replace(/index\.html$/, '');
   }
 
+  /* Läuft als Lesezeichen auf oopbuy.com. Liest mit deinem eigenen Login:
+     Warenkorb, Oopbuy-Gewichtsdaten pro Variante und dein Lager (gewogene Gewichte).
+     Nur lesend; ohne Kommentare und mit Semikolons, weil Lesezeichen Zeilenumbrüche verlieren. */
+  async function haulscaleBookmarklet(APP) {
+    const say = msg => { let el = document.getElementById('hs-note'); if (!el) { el = document.createElement('div'); el.id = 'hs-note'; el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483647;background:#141613;color:#f4a93a;font:600 14px/1.4 system-ui,sans-serif;padding:12px 16px;border-radius:10px;border:1px solid #424840;max-width:90vw'; document.body.appendChild(el); } el.textContent = 'HaulScale: ' + msg; };
+    if (!/(^|\.)oopbuy\.com$/.test(location.hostname)) { if (confirm('HaulScale: Zuerst oopbuy.com öffnen und einloggen. Jetzt öffnen?')) { location.href = 'https://oopbuy.com/'; } return; }
+    const tok = localStorage.getItem('USER_T_USER');
+    if (!tok) { alert('HaulScale: Bitte zuerst bei Oopbuy einloggen.'); return; }
+    const H = { 'X-Access-Token': tok, 'Oopbuy-Client-Type': 'WEB', lang: 'en_US', currency: 'CNY' };
+    const get = async p => { try { const r = await fetch('https://webapi.oopbuy.com' + p, { headers: H }); return await r.json(); } catch (e) { return null; } };
+    const attrs = l => Array.isArray(l) ? l.map(x => typeof x == 'string' ? x : (x.attrValue || x.value || x.valueName || x.enumValue || '')).filter(Boolean).join(' / ') : (typeof l == 'string' ? l : '');
+    try {
+      say('Warenkorb wird gelesen …');
+      const c = await get('/shopcart/listV2');
+      if (c && c.code == 401) { alert('HaulScale: Login abgelaufen – bitte neu bei Oopbuy einloggen.'); return; }
+      const R = (c && c.result) || {};
+      const items = [];
+      (R.shopList || []).forEach(s => (s.itemList || []).forEach(i => items.push({ id: 'c' + i.id, st: 'cart', t: i.subject || '', v: attrs(i.skuAttrEnumFormatList), p: +i.price || 0, q: +i.quantity || 1, i: i.mainImg || '', spu: String(i.spuNo || ''), sku: String(i.skuNo || ''), ch: i.channel || s.channel || '' })));
+      say('Gewichte von Oopbuy werden geholt …');
+      const cache = {};
+      await Promise.all(items.map(async it => {
+        if (!it.spu) { return; }
+        const k = it.ch + '|' + it.spu;
+        if (!cache[k]) { cache[k] = get('/orderProduct/getSpuPurchaseInfo?spuNo=' + encodeURIComponent(it.spu) + '&channel=' + encodeURIComponent(it.ch)); }
+        const j = await cache[k];
+        const vw = ((j && j.result && j.result.volumeAndWeights) || []).map(x => ({ s: String(x.sku), w: +x.weight || 0 })).filter(x => x.w > 0);
+        const hit = vw.find(x => x.s == it.sku);
+        if (hit) { it.cw = hit.w; it.cm = 'sku'; } else if (vw.length) { const a = vw.map(x => x.w).sort((x, y) => x - y); it.cw = a[Math.floor(a.length / 2)]; it.cm = 'spu'; it.cn = a.length; }
+      }));
+      say('Lager wird gelesen …');
+      for (const st of ['Y', 'WAIT_STORAGE']) {
+        const q = '?isParcelable=' + st + '&orderNo=&status=&pageNo=1&pageSize=200';
+        let j = await get('/order/stored/list@2' + q);
+        if (!j || j.code != 200) { j = await get('/order/stored/list' + q); }
+        const recs = (j && j.result && (j.result.records || j.result.list)) || [];
+        recs.forEach(r => items.push({ id: 'w' + (r.orderItemId || r.id || r.orderNo), st: st == 'Y' ? 'stored' : 'transit', t: r.subject || r.goodsName || '', v: attrs(r.skuAttrEnumFormatList || r.skuAttr || r.skuDesc), p: +(r.price || r.goodsPrice) || 0, q: +r.quantity || 1, i: r.mainImg || r.productImg || '', spu: String(r.spuNo || ''), sku: String(r.skuNo || ''), ch: r.channel || '', rw: st == 'Y' ? (+r.weight || 0) : 0 }));
+      }
+      if (!items.length) { say('Nichts gefunden.'); alert('HaulScale: Weder im Warenkorb noch im Lager Items gefunden.'); return; }
+      say('Fertig – HaulScale wird geöffnet …');
+      location.href = APP + '#import=' + encodeURIComponent(JSON.stringify({ v: 2, c: R.currency || '', items: items }));
+    } catch (e) { alert('HaulScale: Import fehlgeschlagen – ' + e.message); }
+  }
+
   function bookmarkletCode() {
-    // Runs on oopbuy.com: reads the user's own cart via the site's API and hands it to HaulScale.
-    const src = `(async()=>{const A=${JSON.stringify(appUrl())};try{if(!/oopbuy\\.com$/.test(location.hostname)){if(confirm('HaulScale: Zuerst oopbuy.com öffnen und einloggen. Jetzt öffnen?'))location.href='https://oopbuy.com/';return}const t=localStorage.getItem('USER_T_USER');if(!t){alert('HaulScale: Bitte zuerst bei Oopbuy einloggen.');return}const r=await fetch('https://webapi.oopbuy.com/shopcart/listV2',{headers:{'X-Access-Token':t,'Oopbuy-Client-Type':'WEB',lang:'en_US',currency:'CNY'}});const j=await r.json();const R=j&&j.result||{};const L=[];(R.shopList||[]).forEach(s=>(s.itemList||[]).forEach(i=>{const a=(i.skuAttrEnumFormatList||[]).map(x=>typeof x=='string'?x:(x.attrValue||x.value||x.valueName||x.name||'')).filter(Boolean).join(' / ');L.push({id:String(i.id),t:i.subject||i.goodsName||'',v:a,p:+i.price||0,q:+i.quantity||1,i:i.mainImg||'',s:i.spuStatus||''})}));if(!L.length){alert('HaulScale: Keine Items gefunden'+(j&&j.message?' ('+j.message+')':'')+'.');return}location.href=A+'#import='+encodeURIComponent(JSON.stringify({v:1,c:R.currency||R.currencyCode||'',items:L}))}catch(e){alert('HaulScale: Import fehlgeschlagen – '+e.message)}})()`;
-    return 'javascript:' + src;
+    const body = haulscaleBookmarklet.toString().replace(/\n\s*/g, ' ');
+    return 'javascript:(' + body + ')(' + JSON.stringify(appUrl()) + ')';
   }
 
   function openImport() {
@@ -538,13 +604,17 @@
 
   function applyImport(payload) {
     if (!payload || !Array.isArray(payload.items)) throw new Error('Ungültige Daten');
-    const incoming = payload.items.slice(0, 300).filter(x => x && x.id != null);
+    const ids = new Set();
+    const incoming = payload.items.slice(0, 400).filter(x => x && x.id != null && !ids.has(String(x.id)) && ids.add(String(x.id)));
     const byOop = new Map(state.items.filter(i => i.oopId).map(i => [i.oopId, i]));
+    const incomingIds = new Set(incoming.map(x => String(x.id).slice(0, 64)));
     const seen = new Set();
-    let added = 0, updated = 0, gone = 0;
+    const claimed = new Set();
+    let added = 0, updated = 0, gone = 0, weighed = 0;
 
     for (const x of incoming) {
       const oopId = String(x.id).slice(0, 64);
+      const spu = String(x.spu || '').slice(0, 80), sku = String(x.sku || '').slice(0, 80);
       seen.add(oopId);
       const fields = {
         name: String(x.t || '').slice(0, 300) || 'Oopbuy-Item',
@@ -552,16 +622,36 @@
         price: Math.max(0, num(x.p)),
         qty: Math.max(1, num(x.q, 1) | 0),
         img: safeImg(x.i),
+        spu, sku,
+        stage: ['cart', 'transit', 'stored'].includes(x.st) ? x.st : 'cart',
         removed: false,
       };
-      const ex = byOop.get(oopId);
+      // gleiches Item, frühere ID (v1-Import ohne Präfix) oder vom Warenkorb ins Lager gewandert
+      let ex = byOop.get(oopId) || (oopId[0] === 'c' ? byOop.get(oopId.slice(1)) : null);
+      if (!ex && spu) {
+        ex = state.items.find(i => !claimed.has(i) && i.spu === spu && (i.sku || '') === sku && i.oopId && !incomingIds.has(i.oopId));
+      }
+      const realW = toGrams(x.rw);
+      const oopW = toGrams(x.cw);
+      const oopNote = x.cm === 'sku' ? 'genau diese Variante' : x.cm === 'spu' ? `Durchschnitt aus ${x.cn || 'mehreren'} Varianten` : '';
+
       if (ex) {
-        const changed = ex.removed || ex.price !== fields.price || ex.qty !== fields.qty || ex.name !== fields.name || ex.variant !== fields.variant;
-        Object.assign(ex, fields);
-        if (changed) updated++;
+        claimed.add(ex);
+        const before = JSON.stringify([ex.removed, ex.price, ex.qty, ex.name, ex.variant, ex.stage, ex.weight]);
+        Object.assign(ex, fields, { oopId });
+        const src = srcOf(ex);
+        if (realW > 0 && src !== 'manual') { if (src !== 'real') weighed++; Object.assign(ex, { weight: realW, weightSrc: 'real', weightReal: true, weightNote: '' }); }
+        else if (oopW > 0 && src === 'est') Object.assign(ex, { weight: oopW, weightSrc: 'oop', weightReal: false, weightNote: oopNote });
+        if (JSON.stringify([ex.removed, ex.price, ex.qty, ex.name, ex.variant, ex.stage, ex.weight]) !== before) updated++;
       } else {
         const cat = guessCategory(fields.name + ' ' + fields.variant);
-        state.items.push({ id: uid(), oopId, personId: state.persons.length === 1 ? state.persons[0].id : null, category: cat, weight: CAT[cat].g, weightReal: false, box: guessBox(fields.name + ' ' + fields.variant, cat), ...fields });
+        const w = realW > 0 ? { weight: realW, weightSrc: 'real', weightReal: true, weightNote: '' }
+          : oopW > 0 ? { weight: oopW, weightSrc: 'oop', weightReal: false, weightNote: oopNote }
+          : { weight: CAT[cat].g, weightSrc: 'est', weightReal: false, weightNote: '' };
+        if (realW > 0) weighed++;
+        const it = { id: uid(), oopId, personId: state.persons.length === 1 ? state.persons[0].id : null, category: cat, box: guessBox(fields.name + ' ' + fields.variant, cat), ...fields, ...w };
+        state.items.push(it);
+        claimed.add(it);
         added++;
       }
     }
@@ -572,10 +662,12 @@
     const parts = [];
     if (added) parts.push(`${added} neu`);
     if (updated) parts.push(`${updated} aktualisiert`);
-    if (gone) parts.push(`${gone} nicht mehr im Warenkorb`);
+    if (weighed) parts.push(`${weighed} gewogen`);
+    if (gone) parts.push(`${gone} nicht mehr gefunden`);
     const cur = String(payload.c || '').toUpperCase();
     const curNote = cur && cur !== 'CNY' && cur !== 'RMB' ? ` · Achtung: Preise kamen in ${cur}` : '';
-    toast(`Import: ${incoming.length} Items${parts.length ? ' – ' + parts.join(', ') : ', alles aktuell'}${curNote}`, 4500);
+    const old = (payload.v || 1) < 2 ? ' · Lesezeichen ist veraltet – bitte neu einrichten für genauere Gewichte' : '';
+    toast(`Import: ${incoming.length} Items${parts.length ? ' – ' + parts.join(', ') : ', alles aktuell'}${curNote}${old}`, old ? 7000 : 4500);
   }
 
   function checkHashImport() {

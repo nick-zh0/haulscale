@@ -363,3 +363,7 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
   transition: transform 140ms var(--ease-out);
 }
 .bm-drag:active { cursor: grabbing; transform: scale(0.97); }
+
+/* weight provenance + stage */
+.w-oop { color: #e9c58a; }
+.stage { color: var(--ink); background: var(--surface-2); border-radius: 4px; padding: 0 6px; font-family: var(--font-text); font-size: 12px; }
