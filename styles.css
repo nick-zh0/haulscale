@@ -354,7 +354,7 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 
 /* ---------- desktop bookmarklet ---------- */
 .desk-bm { display: none; gap: var(--g3); padding: var(--g4); background: var(--ground); border: 1px dashed var(--rule-2); border-radius: var(--radius); }
-@media (hover: hover) and (pointer: fine) { .desk-bm { display: grid; } }
+@media (any-pointer: fine), (min-width: 700px) { .desk-bm { display: grid; } }
 .bm-drag {
   justify-self: start; display: inline-flex; align-items: center; gap: var(--g2);
   min-height: 44px; padding: 0 var(--g4);
