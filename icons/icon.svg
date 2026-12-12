@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#141613"/>
+  <!-- scale platform -->
+  <rect x="96" y="150" width="320" height="20" rx="10" fill="#f4a93a"/>
+  <rect x="246" y="170" width="20" height="56" fill="#f4a93a"/>
+  <!-- scale body with readout -->
+  <rect x="112" y="226" width="288" height="176" rx="28" fill="#252924"/>
+  <rect x="152" y="262" width="208" height="76" rx="10" fill="#0b0d0b"/>
+  <g fill="#f4a93a">
+    <!-- three LED bars suggesting digits -->
+    <rect x="176" y="282" width="40" height="36" rx="5"/>
+    <rect x="236" y="282" width="40" height="36" rx="5" opacity="0.75"/>
+    <rect x="296" y="282" width="40" height="36" rx="5" opacity="0.5"/>
+  </g>
+  <rect x="152" y="358" width="208" height="12" rx="6" fill="#30352f"/>
+  <rect x="152" y="358" width="96" height="12" rx="6" fill="#7fb8e6"/>
+  <rect x="252" y="358" width="60" height="12" rx="6" fill="#e58a6e"/>
+  <!-- parcel on top -->
+  <rect x="176" y="78" width="160" height="72" rx="8" fill="#c9965a"/>
+  <rect x="244" y="78" width="24" height="72" fill="#e8c48f"/>
+</svg>

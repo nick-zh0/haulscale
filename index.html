@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>HaulScale</title>
+  <meta name="description" content="Gewicht und Kosten deiner Oopbuy-Sammelbestellung – pro Person aufgeteilt.">
+  <meta name="theme-color" content="#141613">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HaulScale">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="icons/icon.svg" alt="" width="28" height="28">
+        <span>HaulScale</span>
+      </div>
+      <button class="icon-btn" id="btn-share" type="button" aria-label="Zusammenfassung teilen">
+        <svg class="ic"><use href="#i-share"/></svg>
+      </button>
+    </header>
+
+    <section class="readout" aria-label="Gesamt">
+      <div class="readout-screen">
+        <div class="readout-label" id="ro-label">Paketgewicht</div>
+        <div class="readout-value tabular" id="ro-weight" aria-live="polite">0.00<span class="unit">kg</span></div>
+        <div class="readout-bar" id="ro-bar" role="img" aria-label="Gewichtsanteile pro Person"></div>
+      </div>
+      <dl class="readout-stats">
+        <div><dt>Total</dt><dd class="tabular" id="ro-total">CHF 0.00</dd></div>
+        <div><dt>Items</dt><dd class="tabular" id="ro-items">0</dd></div>
+        <div><dt>Versand / kg</dt><dd class="tabular" id="ro-perkg">–</dd></div>
+      </dl>
+    </section>
+
+    <section class="block" aria-labelledby="h-people">
+      <div class="block-head">
+        <h2 id="h-people">Wer zahlt was</h2>
+        <button class="text-btn" id="btn-add-person" type="button"><svg class="ic sm"><use href="#i-plus"/></svg>Person</button>
+      </div>
+      <ul class="people" id="people"></ul>
+    </section>
+
+    <section class="block" aria-labelledby="h-items">
+      <div class="block-head">
+        <h2 id="h-items">Warenkorb</h2>
+        <span class="hint" id="items-hint"></span>
+      </div>
+      <div id="items"></div>
+    </section>
+
+    <section class="block" aria-labelledby="h-costs">
+      <div class="block-head"><h2 id="h-costs">Versand &amp; Kurs</h2></div>
+      <div class="card settings">
+        <label class="field">
+          <span class="field-label">Versandkosten</span>
+          <span class="input-wrap"><span class="affix">CHF</span><input id="set-shipping" type="number" inputmode="decimal" min="0" step="0.05" placeholder="0.00"></span>
+          <span class="field-help">Wird nach Gewicht aufgeteilt. Wer schwerer bestellt, zahlt mehr.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Weitere Kosten</span>
+          <span class="input-wrap"><span class="affix">CHF</span><input id="set-extra" type="number" inputmode="decimal" min="0" step="0.05" placeholder="0.00"></span>
+          <span class="field-help">Versicherung, Gebühren, Zoll – gleichmässig auf alle mit Items verteilt.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Verpackungszuschlag</span>
+          <span class="input-wrap"><input id="set-pack" type="number" inputmode="numeric" min="0" max="100" step="1" placeholder="0"><span class="affix">%</span></span>
+          <span class="field-help">Karton und Füllmaterial machen das Paket schwerer als die Summe der Items.</span>
+        </label>
+        <div class="field">
+          <span class="field-label">Wechselkurs</span>
+          <div class="rate-row">
+            <span class="input-wrap"><span class="affix">1 ¥ =</span><input id="set-rate" type="number" inputmode="decimal" min="0" step="0.0001"><span class="affix">CHF</span></span>
+            <button class="icon-btn outline" id="btn-rate" type="button" aria-label="Kurs aktualisieren"><svg class="ic"><use href="#i-refresh"/></svg></button>
+          </div>
+          <span class="field-help" id="rate-help"></span>
+        </div>
+      </div>
+      <button class="text-btn danger-text reset" id="btn-reset" type="button">Alles zurücksetzen</button>
+    </section>
+  </div>
+
+  <nav class="actionbar" aria-label="Aktionen">
+    <button class="btn secondary" id="btn-add-item" type="button"><svg class="ic"><use href="#i-plus"/></svg>Item</button>
+    <button class="btn primary" id="btn-import" type="button"><svg class="ic"><use href="#i-import"/></svg>Aus Oopbuy importieren</button>
+  </nav>
+
+  <!-- Item sheet -->
+  <dialog class="sheet" id="sheet-item" aria-labelledby="sheet-item-title">
+    <form method="dialog" class="sheet-body" id="form-item" novalidate>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h3 id="sheet-item-title">Item</h3>
+        <button class="icon-btn" type="button" data-close aria-label="Schliessen"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input name="name" type="text" autocomplete="off" placeholder="z. B. Moncler Cardigan" required>
+        <span class="field-error" data-error-for="name">Gib dem Item einen Namen.</span>
+      </label>
+      <label class="field">
+        <span class="field-label">Variante <span class="opt">optional</span></span>
+        <input name="variant" type="text" autocomplete="off" placeholder="Farbe, Grösse">
+      </label>
+      <fieldset class="field">
+        <legend class="field-label">Für wen</legend>
+        <div class="chips" id="item-person-chips"></div>
+      </fieldset>
+      <div class="field-row">
+        <label class="field">
+          <span class="field-label">Preis pro Stück</span>
+          <span class="input-wrap"><span class="affix">¥</span><input name="price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></span>
+          <span class="field-help tabular" id="item-price-chf"></span>
+        </label>
+        <div class="field">
+          <span class="field-label" id="qty-label">Anzahl</span>
+          <div class="stepper" role="group" aria-labelledby="qty-label">
+            <button type="button" class="icon-btn outline" data-step="-1" aria-label="Weniger"><svg class="ic"><use href="#i-minus"/></svg></button>
+            <input name="qty" type="number" inputmode="numeric" min="1" step="1" value="1" aria-labelledby="qty-label" class="tabular">
+            <button type="button" class="icon-btn outline" data-step="1" aria-label="Mehr"><svg class="ic"><use href="#i-plus"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <label class="field">
+        <span class="field-label">Kategorie</span>
+        <select name="category" id="item-category"></select>
+      </label>
+      <label class="field">
+        <span class="field-label">Gewicht pro Stück</span>
+        <span class="input-wrap"><input name="weight" type="number" inputmode="numeric" min="0" step="10" placeholder="0" class="tabular"><span class="affix">g</span></span>
+        <span class="field-help" id="item-weight-help"></span>
+      </label>
+      <label class="toggle">
+        <input name="box" type="checkbox">
+        <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+        <span class="toggle-text"><span class="field-label">Mit Box / Hülle</span><span class="field-help" id="item-box-help"></span></span>
+      </label>
+      <div class="sheet-actions">
+        <button class="btn ghost-danger" type="button" id="btn-delete-item"><svg class="ic"><use href="#i-trash"/></svg>Löschen</button>
+        <button class="btn primary" type="submit" value="save">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Person sheet -->
+  <dialog class="sheet" id="sheet-person" aria-labelledby="sheet-person-title">
+    <form method="dialog" class="sheet-body" id="form-person" novalidate>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h3 id="sheet-person-title">Person</h3>
+        <button class="icon-btn" type="button" data-close aria-label="Schliessen"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input name="name" type="text" autocomplete="off" placeholder="z. B. Linus" required>
+        <span class="field-error" data-error-for="name">Gib der Person einen Namen.</span>
+      </label>
+      <fieldset class="field">
+        <legend class="field-label">Farbe</legend>
+        <div class="swatches" id="person-swatches"></div>
+      </fieldset>
+      <div class="sheet-actions">
+        <button class="btn ghost-danger" type="button" id="btn-delete-person"><svg class="ic"><use href="#i-trash"/></svg>Entfernen</button>
+        <button class="btn primary" type="submit" value="save">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Import sheet -->
+  <dialog class="sheet" id="sheet-import" aria-labelledby="sheet-import-title">
+    <div class="sheet-body">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h3 id="sheet-import-title">Warenkorb importieren</h3>
+        <button class="icon-btn" type="button" data-close aria-label="Schliessen"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <p class="lede">Einmal ein Lesezeichen einrichten. Danach reicht: Oopbuy-Warenkorb öffnen, Lesezeichen antippen – fertig. Bekannte Items behalten ihre Person und ihr Gewicht.</p>
+
+      <div class="code-box">
+        <textarea id="bm-code" readonly rows="3" aria-label="Lesezeichen-Code" spellcheck="false"></textarea>
+        <button class="btn secondary" type="button" id="btn-copy-bm"><svg class="ic"><use href="#i-copy"/></svg><span>Code kopieren</span></button>
+      </div>
+
+      <div class="seg" role="tablist" aria-label="Gerät">
+        <button role="tab" type="button" id="tab-android" aria-selected="true" aria-controls="steps-android">Android · Chrome</button>
+        <button role="tab" type="button" id="tab-ios" aria-selected="false" aria-controls="steps-ios">iPhone · Safari</button>
+      </div>
+      <ol class="steps" id="steps-android" role="tabpanel" aria-labelledby="tab-android">
+        <li>Oben auf <b>Code kopieren</b> tippen.</li>
+        <li>In Chrome irgendeine Seite als Lesezeichen speichern (☆).</li>
+        <li>Lesezeichen bearbeiten: Name <b>HaulScale</b>, bei URL alles löschen und den Code einfügen.</li>
+        <li>Auf oopbuy.com einloggen und in die Adressleiste <b>HaulScale</b> tippen – das Lesezeichen mit dem Stern antippen.</li>
+      </ol>
+      <ol class="steps" id="steps-ios" role="tabpanel" aria-labelledby="tab-ios" hidden>
+        <li>Oben auf <b>Code kopieren</b> tippen.</li>
+        <li>In Safari irgendeine Seite öffnen, Teilen-Symbol → <b>Lesezeichen hinzufügen</b>, Name <b>HaulScale</b>.</li>
+        <li>Lesezeichen-Übersicht → <b>Bearbeiten</b> → HaulScale antippen, Adresse löschen und den Code einfügen.</li>
+        <li>Auf oopbuy.com einloggen, Lesezeichen öffnen und <b>HaulScale</b> antippen.</li>
+      </ol>
+      <p class="fine">Der Code liest nur deinen eigenen Warenkorb aus und öffnet dann HaulScale. Nichts wird bestellt, geändert oder auf einen Server geschickt – die Daten bleiben auf deinem Handy.</p>
+      <button class="btn secondary wide" type="button" id="btn-open-oopbuy">oopbuy.com öffnen</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
