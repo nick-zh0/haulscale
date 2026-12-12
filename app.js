@@ -507,9 +507,11 @@
 
   function openImport() {
     $('#bm-code').value = bookmarkletCode();
+    $('#bm-link').setAttribute('href', bookmarkletCode());
     openSheet(importSheet);
   }
 
+  $('#bm-link').addEventListener('click', e => { e.preventDefault(); toast('Nicht klicken – in die Lesezeichenleiste ziehen'); });
   $('#btn-copy-bm').addEventListener('click', async e => {
     const btn = e.currentTarget;
     const code = $('#bm-code').value;

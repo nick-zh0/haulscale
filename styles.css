@@ -351,3 +351,15 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .toggle:active .toggle-thumb { transform: scale(0.9); }
 .toggle:active input:checked + .toggle-track .toggle-thumb { transform: translateX(20px) scale(0.9); }
 .toggle-text { display: grid; gap: 2px; }
+
+/* ---------- desktop bookmarklet ---------- */
+.desk-bm { display: none; gap: var(--g3); padding: var(--g4); background: var(--ground); border: 1px dashed var(--rule-2); border-radius: var(--radius); }
+@media (hover: hover) and (pointer: fine) { .desk-bm { display: grid; } }
+.bm-drag {
+  justify-self: start; display: inline-flex; align-items: center; gap: var(--g2);
+  min-height: 44px; padding: 0 var(--g4);
+  background: var(--amber); color: var(--amber-ink); border-radius: var(--radius);
+  font-weight: 600; font-size: 15px; text-decoration: none; cursor: grab;
+  transition: transform 140ms var(--ease-out);
+}
+.bm-drag:active { cursor: grabbing; transform: scale(0.97); }
