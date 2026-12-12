@@ -395,9 +395,9 @@
     if (it && it.spu) {
       const ch = it.ch === '1688' || /alibaba/i.test(it.ch || '') ? 'alibaba' : String(it.ch || 'weidian').toLowerCase();
       link.href = `https://www.uufinds.com/goodItemDetail/qc/${encodeURIComponent(it.uuId || it.spu)}?spuNo=${encodeURIComponent(it.spu)}&channel=${encodeURIComponent(ch)}`;
-      link.textContent = it.qcCount ? `${it.qcCount} QC-Fotos auf UUFinds ansehen` : 'QC-Fotos auf UUFinds ansehen';
-      link.hidden = false;
-    } else link.hidden = true;
+      link.textContent = srcOf(it) === 'real' ? 'QC-Fotos auf UUFinds ansehen' : 'QC-Gewicht von UUFinds holen';
+      $("#item-uu-box").hidden = false;
+    } else $("#item-uu-box").hidden = true;
     f.box.checked = it ? !!it.box : CAT.other.bd;
     boxTouched = !!it;
     itemPerson = it ? (state.persons.some(p => p.id === it.personId) ? it.personId : null) : (state.persons.length === 1 ? state.persons[0].id : null);
@@ -536,6 +536,16 @@
      Warenkorb, Oopbuy-Gewichtsdaten pro Variante und dein Lager (gewogene Gewichte).
      Nur lesend; ohne Kommentare und mit Semikolons, weil Lesezeichen Zeilenumbrüche verlieren. */
   async function haulscaleBookmarklet(APP) {
+    if (/(^|\.)uufinds\.com$/.test(location.hostname)) {
+      const spu = new URLSearchParams(location.search).get('spuNo') || '';
+      const txt = document.body.innerText;
+      const list = txt.split(/Weight:\s*/).slice(1).map(p => { const m = p.match(/^([\d.,]+)\s*(kg|g)/i); if (!m) { return null; } let w = parseFloat(m[1].replace(',', '.')); if (/kg/i.test(m[2])) { w = w * 1000; } const c = (p.match(/Colou?r:\s*([^\n]*)/i) || [])[1] || ''; const z = (p.match(/Sizes?:\s*([^\n]*)/i) || [])[1] || ''; return { w: Math.round(w), c: c.slice(0, 80), s: z.slice(0, 80) }; }).filter(x => x && x.w > 0).slice(0, 80);
+      const avg = (txt.match(/≈\s*([\d.,]+)\s*g/) || [])[1];
+      if (!spu) { alert('HaulScale: Bitte die UUFinds-Seite über HaulScale öffnen (Button „QC-Gewicht von UUFinds holen“).'); return; }
+      if (!list.length && !avg) { alert('HaulScale: Noch keine QC-Gewichte sichtbar. Warte kurz, bis die QC-Fotos geladen sind, und tippe nochmal.'); return; }
+      location.href = APP + '#qc=' + encodeURIComponent(JSON.stringify({ spu: spu, avg: avg ? parseFloat(avg) : 0, list: list }));
+      return;
+    }
     const say = msg => { let el = document.getElementById('hs-note'); if (!el) { el = document.createElement('div'); el.id = 'hs-note'; el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483647;background:#141613;color:#f4a93a;font:600 14px/1.4 system-ui,sans-serif;padding:12px 16px;border-radius:10px;border:1px solid #424840;max-width:90vw'; document.body.appendChild(el); } el.textContent = 'HaulScale: ' + msg; };
     if (!/(^|\.)oopbuy\.com$/.test(location.hostname)) { if (confirm('HaulScale: Zuerst oopbuy.com öffnen und einloggen. Jetzt öffnen?')) { location.href = 'https://oopbuy.com/'; } return; }
     const tok = localStorage.getItem('USER_T_USER');
@@ -696,12 +706,47 @@
     toast(`Import: ${incoming.length} Items${parts.length ? ' – ' + parts.join(', ') : ', alles aktuell'}${curNote}${old}`, old ? 7000 : 4500);
   }
 
+  /* Passendes QC-Gewicht für eine Variante wählen: Grösse zählt doppelt, Farbe einfach.
+     Aus der besten Gruppe nehmen wir den Median, damit Ausreisser nicht stören. */
+  function pickQcWeight(it, list) {
+    const parts = String(it.variant || '').toLowerCase().split(/\s*\/\s*/).map(p => p.trim()).filter(Boolean);
+    const sizeTok = parts.find(p => /^(xxs|xs|s|m|l|xl|xxl|xxxl|[2-6]xl|\d{2,3}(\.5)?)$/i.test(p)) || '';
+    const colorToks = parts.filter(p => p !== sizeTok).join(' ').split(/[^a-z0-9\u4e00-\u9fff]+/).filter(x => x.length > 2);
+    const sizeRe = sizeTok ? new RegExp('(^|[^a-z0-9])' + sizeTok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])', 'i') : null;
+    const scored = list.map(q => ({ ...q, score: (sizeRe && sizeRe.test(q.s) ? 2 : 0) + (colorToks.some(t => q.c.toLowerCase().includes(t)) ? 1 : 0) }));
+    const best = Math.max(0, ...scored.map(q => q.score));
+    const pool = scored.filter(q => q.score === best).map(q => q.w).sort((a, b) => a - b);
+    if (!pool.length) return null;
+    const w = pool.length % 2 ? pool[(pool.length - 1) / 2] : Math.round((pool[pool.length / 2 - 1] + pool[pool.length / 2]) / 2);
+    const what = best >= 3 ? 'Farbe + Grösse' : best === 2 ? 'gleiche Grösse' : best === 1 ? 'gleiche Farbe' : 'alle Varianten';
+    return { w, note: `UUFinds-QC: ${pool.length} ${pool.length === 1 ? 'Foto' : 'Fotos'}, ${what}` };
+  }
+
+  function applyQc(payload) {
+    const spu = String(payload.spu || '');
+    const list = (Array.isArray(payload.list) ? payload.list : []).map(q => ({ w: toGrams(q.w), c: String(q.c || ''), s: String(q.s || '') })).filter(q => q.w > 0).slice(0, 80);
+    const targets = state.items.filter(i => i.spu === spu && !i.removed && srcOf(i) !== 'real');
+    if (!targets.length) { toast('Dieses Produkt ist nicht in HaulScale – zuerst aus Oopbuy importieren.', 4500); return; }
+    const msgs = [];
+    for (const it of targets) {
+      const pick = list.length ? pickQcWeight(it, list) : null;
+      const w = pick ? pick.w : toGrams(payload.avg);
+      if (!w) continue;
+      Object.assign(it, { weight: w, weightSrc: 'qc', weightReal: false, weightNote: pick ? pick.note : 'UUFinds-QC-Durchschnitt' });
+      msgs.push(`${it.name.slice(0, 30)}: ${weight(w)}`);
+    }
+    save(); render();
+    toast(msgs.length ? 'QC-Gewicht übernommen – ' + msgs.join(', ') : 'Keine passenden QC-Gewichte gefunden', 5000);
+  }
+
   function checkHashImport() {
-    const m = location.hash.match(/^#import=(.+)$/);
+    const m = location.hash.match(/^#(import|qc)=(.+)$/);
     if (!m) return;
     history.replaceState(null, '', location.pathname + location.search);
-    try { applyImport(JSON.parse(decodeURIComponent(m[1]))); }
-    catch (e) { toast('Import fehlgeschlagen: ' + e.message, 4500); }
+    try {
+      const data = JSON.parse(decodeURIComponent(m[2]));
+      if (m[1] === 'qc') applyQc(data); else applyImport(data);
+    } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 4500); }
   }
 
   /* ---------- exchange rate ---------- */
@@ -820,5 +865,5 @@
   }
 
   // test hook
-  window.__haulscale = { applyImport, guessCategory, guessBox, unitWeight, compute, bookmarkletCode, get state() { return state; } };
+  window.__haulscale = { applyImport, applyQc, pickQcWeight, guessCategory, guessBox, unitWeight, compute, bookmarkletCode, get state() { return state; } };
 })();
