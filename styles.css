@@ -367,3 +367,9 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 /* weight provenance + stage */
 .w-oop { color: #e9c58a; }
 .stage { color: var(--ink); background: var(--surface-2); border-radius: 4px; padding: 0 6px; font-family: var(--font-text); font-size: 12px; }
+.uu-link {
+  display: inline-flex; align-items: center; min-height: 44px; margin-top: calc(var(--g2) * -1);
+  color: var(--amber); font-size: 15px; font-weight: 500;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
+}
+.uu-link:active { opacity: 0.7; }

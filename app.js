@@ -225,6 +225,7 @@
     const wv = weight(unitWeight(it) * q);
     const w = src === 'real' ? `<span class="w-real" title="Im Oopbuy-Lager gewogen">${wv} gewogen</span>`
       : src === 'manual' ? `<span class="w-real" title="Von Hand eingetragen">${wv}</span>`
+      : src === 'qc' ? `<span class="w-oop" title="${esc(it.weightNote || 'QC-Durchschnitt auf UUFinds')}">≈${wv} QC</span>`
       : src === 'oop' ? `<span class="w-oop" title="Gewicht aus früheren Oopbuy-Käufen${it.weightNote ? ' – ' + esc(it.weightNote) : ''}">≈${wv} Oopbuy</span>`
       : `<span class="w-est" title="Geschätzt nach Kategorie">~${wv} geschätzt</span>`;
     const boxTag = it.box && src === 'est' ? `<span>+ Box</span>` : '';
@@ -268,8 +269,8 @@
     }
     const act = state.items.filter(i => !i.removed);
     const nEst = act.filter(i => srcOf(i) === 'est').length;
-    const nOop = act.filter(i => srcOf(i) === 'oop').length;
-    $('#items-hint').textContent = nEst ? `${nEst} geschätzt${nOop ? ` · ${nOop} Oopbuy` : ''}` : nOop ? `${nOop} mit Oopbuy-Daten` : 'Alle Gewichte gemessen';
+    const nQc = act.filter(i => ['oop', 'qc'].includes(srcOf(i))).length;
+    $('#items-hint').textContent = nEst ? `${nEst} geschätzt${nQc ? ` · ${nQc} QC` : ''}` : nQc ? `${nQc} mit QC-Daten` : 'Alle Gewichte gemessen';
 
     const out = [];
     const removed = state.items.filter(i => i.removed);
@@ -370,9 +371,10 @@
     const note = editingItem && editingItem.weightNote ? ' (' + esc(editingItem.weightNote) + ')' : '';
     $('#item-weight-help').innerHTML =
       weightSrc === 'real' ? 'Im Oopbuy-Lager gewogen – genau.'
+      : weightSrc === 'qc' ? `${esc((editingItem && editingItem.weightNote) || 'QC-Durchschnitt auf UUFinds')}. Wird durch das gewogene Gewicht ersetzt, sobald das Item im Lager ist.`
       : weightSrc === 'oop' ? `Aus früheren Oopbuy-Käufen${note}. Wird beim Import im Lager durch das gewogene Gewicht ersetzt.`
       : weightSrc === 'manual' ? `Von dir eingetragen. ${back}`
-      : `Geschätzt für ${esc(cat.label)}, ohne Box. Oopbuy hatte keine Daten – trag das Gewicht ein, wenn du es kennst.`;
+      : `Geschätzt für ${esc(cat.label)}, ohne Box. Kein QC-Gewicht gefunden – schau dir die QC-Fotos an und trag das Gewicht ein.`;
   }
 
   function openItem(id) {
@@ -389,6 +391,13 @@
     weightSrc = it ? srcOf(it) : 'est';
     f.weight.value = it ? Math.round(it.weight || 0) : CAT.other.g;
     origWeight = f.weight.value;
+    const link = $('#item-uu-link');
+    if (it && it.spu) {
+      const ch = it.ch === '1688' || /alibaba/i.test(it.ch || '') ? 'alibaba' : String(it.ch || 'weidian').toLowerCase();
+      link.href = `https://www.uufinds.com/goodItemDetail/qc/${encodeURIComponent(it.uuId || it.spu)}?spuNo=${encodeURIComponent(it.spu)}&channel=${encodeURIComponent(ch)}`;
+      link.textContent = it.qcCount ? `${it.qcCount} QC-Fotos auf UUFinds ansehen` : 'QC-Fotos auf UUFinds ansehen';
+      link.hidden = false;
+    } else link.hidden = true;
     f.box.checked = it ? !!it.box : CAT.other.bd;
     boxTouched = !!it;
     itemPerson = it ? (state.persons.some(p => p.id === it.personId) ? it.personId : null) : (state.persons.length === 1 ? state.persons[0].id : null);
@@ -560,6 +569,16 @@
         const recs = (j && j.result && (j.result.records || j.result.list)) || [];
         recs.forEach(r => items.push({ id: 'w' + (r.orderItemId || r.id || r.orderNo), st: st == 'Y' ? 'stored' : 'transit', t: r.subject || r.goodsName || '', v: attrs(r.skuAttrEnumFormatList || r.skuAttr || r.skuDesc), p: +(r.price || r.goodsPrice) || 0, q: +r.quantity || 1, i: r.mainImg || r.productImg || '', spu: String(r.spuNo || ''), sku: String(r.skuNo || ''), ch: r.channel || '', rw: st == 'Y' ? (+r.weight || 0) : 0 }));
       }
+      say('QC-Gewichte von UUFinds werden geholt …');
+      const uu = {};
+      await Promise.all(items.filter(it => it.spu && !it.rw).map(async it => {
+        const ch = (it.ch == '1688' || /alibaba/i.test(it.ch)) ? 'alibaba' : String(it.ch || '').toLowerCase();
+        const k = ch + '|' + it.spu;
+        if (!uu[k]) { uu[k] = fetch('https://api.uufinds.com/goods/detail/v2/' + encodeURIComponent(it.spu) + '?spuNo=' + encodeURIComponent(it.spu) + '&channel=' + encodeURIComponent(ch)).then(r => r.json()).catch(() => null); }
+        const j = await uu[k];
+        const R = j && j.result;
+        if (R && String(R.spuNo || '') == it.spu) { it.uid = String(R.id || ''); it.uq = +R.qcImgQuantity || 0; if (+R.weight > 0) { it.uw = +R.weight; } }
+      }));
       if (!items.length) { say('Nichts gefunden.'); alert('HaulScale: Weder im Warenkorb noch im Lager Items gefunden.'); return; }
       say('Fertig – HaulScale wird geöffnet …');
       location.href = APP + '#import=' + encodeURIComponent(JSON.stringify({ v: 2, c: R.currency || '', items: items }));
@@ -623,6 +642,9 @@
         qty: Math.max(1, num(x.q, 1) | 0),
         img: safeImg(x.i),
         spu, sku,
+        ch: String(x.ch || '').slice(0, 20),
+        uuId: String(x.uid || '').slice(0, 40),
+        qcCount: Math.max(0, num(x.uq)),
         stage: ['cart', 'transit', 'stored'].includes(x.st) ? x.st : 'cart',
         removed: false,
       };
@@ -633,6 +655,8 @@
       }
       const realW = toGrams(x.rw);
       const oopW = toGrams(x.cw);
+      const qcW = toGrams(x.uw);
+      const qcNote = x.uq ? `Durchschnitt aus ${x.uq} QC-Fotos auf UUFinds` : 'QC-Durchschnitt auf UUFinds';
       const oopNote = x.cm === 'sku' ? 'genau diese Variante' : x.cm === 'spu' ? `Durchschnitt aus ${x.cn || 'mehreren'} Varianten` : '';
 
       if (ex) {
@@ -641,11 +665,13 @@
         Object.assign(ex, fields, { oopId });
         const src = srcOf(ex);
         if (realW > 0 && src !== 'manual') { if (src !== 'real') weighed++; Object.assign(ex, { weight: realW, weightSrc: 'real', weightReal: true, weightNote: '' }); }
+        else if (qcW > 0 && ['est', 'oop', 'qc'].includes(src)) Object.assign(ex, { weight: qcW, weightSrc: 'qc', weightReal: false, weightNote: qcNote });
         else if (oopW > 0 && src === 'est') Object.assign(ex, { weight: oopW, weightSrc: 'oop', weightReal: false, weightNote: oopNote });
         if (JSON.stringify([ex.removed, ex.price, ex.qty, ex.name, ex.variant, ex.stage, ex.weight]) !== before) updated++;
       } else {
         const cat = guessCategory(fields.name + ' ' + fields.variant);
         const w = realW > 0 ? { weight: realW, weightSrc: 'real', weightReal: true, weightNote: '' }
+          : qcW > 0 ? { weight: qcW, weightSrc: 'qc', weightReal: false, weightNote: qcNote }
           : oopW > 0 ? { weight: oopW, weightSrc: 'oop', weightReal: false, weightNote: oopNote }
           : { weight: CAT[cat].g, weightSrc: 'est', weightReal: false, weightNote: '' };
         if (realW > 0) weighed++;

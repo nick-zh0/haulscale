@@ -1,5 +1,5 @@
 /* HaulScale service worker: app shell offline, fonts cached on first use, exchange rates always from network. */
-const VERSION = 'haulscale-v4';
+const VERSION = 'haulscale-v5';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
