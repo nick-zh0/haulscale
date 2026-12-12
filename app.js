@@ -232,9 +232,9 @@
     const stage = it.stage === 'stored' ? '<span class="stage">im Lager</span>' : it.stage === 'transit' ? '<span class="stage">unterwegs ins Lager</span>' : '';
     const rate = state.settings.rate.value || FALLBACK_RATE;
     const unassigned = !state.persons.some(p => p.id === it.personId);
-    const assign = unassigned && !it.removed
+    const assign = !it.removed && (unassigned || state.persons.length > 1)
       ? `<div class="assign" role="group" aria-label="Zuteilen an">${state.persons.map(p =>
-          `<button type="button" class="chip" data-assign="${esc(it.id)}" data-to="${esc(p.id)}"><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}</button>`
+          `<button type="button" class="chip" data-assign="${esc(it.id)}" data-to="${esc(p.id)}" aria-pressed="${it.personId === p.id}"><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}</button>`
         ).join('')}</div>`
       : '';
     return `<li class="item${it.removed ? ' removed' : ''}">
@@ -827,7 +827,7 @@
     if (assign) {
       const it = state.items.find(i => i.id === assign.dataset.assign);
       const p = state.persons.find(x => x.id === assign.dataset.to);
-      if (it && p) { it.personId = p.id; save(); render(); toast(`→ ${p.name}`, 1500); }
+      if (it && p && it.personId !== p.id) { it.personId = p.id; save(); render(); toast(`${it.name.slice(0, 30)} → ${p.name}`, 1800); }
       return;
     }
     const item = t.closest('[data-item]');
