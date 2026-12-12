@@ -1,9 +1,9 @@
 /* HaulScale service worker: app shell offline, fonts cached on first use, exchange rates always from network. */
-const VERSION = 'haulscale-v6';
+const VERSION = 'haulscale-v7';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -20,9 +20,10 @@ self.addEventListener('fetch', e => {
   // App shell: network first so updates arrive, cache as offline fallback.
   if (url.origin === self.location.origin) {
     e.respondWith(
-      fetch(req).then(res => {
+      // no-cache: immer beim Server nachfragen (ETag), damit Updates sofort ankommen
+      fetch(req.url, { cache: "no-cache", credentials: "same-origin" }).then(res => {
         const copy = res.clone();
-        caches.open(VERSION).then(c => c.put(req, copy));
+        if (res.ok) caches.open(VERSION).then(c => c.put(req, copy));
         return res;
       }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
     );
