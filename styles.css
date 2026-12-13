@@ -225,6 +225,10 @@ b { font-weight: 600; }
 .qc-run .btn { flex-direction: column; gap: 2px; min-height: 52px; text-decoration: none; text-align: center; }
 .qc-run-name { font-weight: 400; font-size: 12px; opacity: 0.8; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qc-run .text-btn { justify-self: start; }
+.qc-run-bar { height: 4px; border-radius: 2px; background: var(--rule); overflow: hidden; }
+.qc-run-bar span { display: block; height: 100%; background: var(--amber); transform-origin: left; animation: qc-go 2200ms linear forwards; }
+@keyframes qc-go { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .qc-run-bar span { animation-duration: 1ms; } }
 
 /* ---------- forms ---------- */
 .settings { padding: var(--g2) var(--g4) var(--g4); display: grid; gap: var(--g4); }

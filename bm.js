@@ -7,17 +7,23 @@
   const me = document.currentScript && document.currentScript.src;
   const APP = me ? new URL("./", me).href : "https://nick-zh0.github.io/haulscale/";
   async function haulscaleBookmarklet(APP) {
+      const say = msg => { let el = document.getElementById('hs-note'); if (!el) { el = document.createElement('div'); el.id = 'hs-note'; el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483647;background:#141613;color:#f4a93a;font:600 14px/1.4 system-ui,sans-serif;padding:12px 16px;border-radius:10px;border:1px solid #424840;max-width:90vw'; document.body.appendChild(el); } el.textContent = 'HaulScale: ' + msg; };
       if (/(^|\.)uufinds\.com$/.test(location.hostname)) {
         const spu = new URLSearchParams(location.search).get('spuNo') || '';
-        const txt = document.body.innerText;
-        const list = txt.split(/Weight:\s*/).slice(1).map(p => { const m = p.match(/^([\d.,]+)\s*(kg|g)/i); if (!m) { return null; } let w = parseFloat(m[1].replace(',', '.')); if (/kg/i.test(m[2])) { w = w * 1000; } const c = (p.match(/Colou?r:\s*([^\n]*)/i) || [])[1] || ''; const z = (p.match(/Sizes?:\s*([^\n]*)/i) || [])[1] || ''; return { w: Math.round(w), c: c.slice(0, 80), s: z.slice(0, 80) }; }).filter(x => x && x.w > 0).slice(0, 80);
-        const avg = (txt.match(/≈\s*([\d.,]+)\s*g/) || [])[1];
-        if (!spu) { alert('HaulScale: Bitte die UUFinds-Seite über HaulScale öffnen (Button „QC-Gewicht von UUFinds holen“).'); return; }
-        if (!list.length && !avg) { alert('HaulScale: Noch keine QC-Gewichte sichtbar. Warte kurz, bis die QC-Fotos geladen sind, und tippe nochmal.'); return; }
-        location.href = APP + '#qc=' + encodeURIComponent(JSON.stringify({ spu: spu, avg: avg ? parseFloat(avg) : 0, list: list }));
+        if (!spu) { alert('HaulScale: Bitte die UUFinds-Seite über HaulScale öffnen.'); return; }
+        const read = () => {
+          const txt = document.body.innerText;
+          const list = txt.split(/Weight:\s*/).slice(1).map(p => { const m = p.match(/^([\d.,]+)\s*(kg|g)/i); if (!m) { return null; } let w = parseFloat(m[1].replace(',', '.')); if (/kg/i.test(m[2])) { w = w * 1000; } const c = (p.match(/Colou?r:\s*([^\n]*)/i) || [])[1] || ''; const z = (p.match(/Sizes?:\s*([^\n]*)/i) || [])[1] || ''; return { w: Math.round(w), c: c.slice(0, 80), s: z.slice(0, 80) }; }).filter(x => x && x.w > 0).slice(0, 80);
+          const avg = (txt.match(/≈\s*([\d.,]+)\s*g/) || [])[1];
+          return { spu: spu, avg: avg ? parseFloat(avg) : 0, list: list };
+        };
+        // Warten, bis die QC-Fotos (mit Gewicht) geladen sind – höchstens ~12 Sekunden.
+        let d = read();
+        for (let i = 0; i < 24 && !d.list.length && !d.avg; i++) { say('QC-Gewichte werden gelesen …'); await new Promise(r => setTimeout(r, 500)); d = read(); }
+        if (!d.list.length && !d.avg) { d.none = 1; say('Keine QC-Gewichte gefunden – weiter …'); } else { say(d.list.length + ' QC-Gewichte gefunden – weiter …'); }
+        location.href = APP + '#qc=' + encodeURIComponent(JSON.stringify(d));
         return;
       }
-      const say = msg => { let el = document.getElementById('hs-note'); if (!el) { el = document.createElement('div'); el.id = 'hs-note'; el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483647;background:#141613;color:#f4a93a;font:600 14px/1.4 system-ui,sans-serif;padding:12px 16px;border-radius:10px;border:1px solid #424840;max-width:90vw'; document.body.appendChild(el); } el.textContent = 'HaulScale: ' + msg; };
       if (!/(^|\.)oopbuy\.com$/.test(location.hostname)) { if (confirm('HaulScale: Zuerst oopbuy.com öffnen und einloggen. Jetzt öffnen?')) { location.href = 'https://oopbuy.com/'; } return; }
       const readTok = k => { const v = localStorage.getItem(k); if (!v) { return ''; } try { const o = JSON.parse(v); return (o && typeof o == 'object') ? String(o.data || '') : String(o); } catch (e) { return v; } }; const tok = readTok('USER_T_USER') || readTok('USER_TOKEN');
       if (!tok) { alert('HaulScale: Bitte zuerst bei Oopbuy einloggen.'); return; }
@@ -58,7 +64,7 @@
           if (!uu[k]) { uu[k] = fetch('https://api.uufinds.com/goods/detail/v2/' + encodeURIComponent(it.spu) + '?spuNo=' + encodeURIComponent(it.spu) + '&channel=' + encodeURIComponent(ch)).then(r => r.json()).catch(() => null); }
           const j = await uu[k];
           const R = j && j.result;
-          if (R && String(R.spuNo || '') == it.spu) { it.uid = String(R.id || ''); it.uq = +R.qcImgQuantity || 0; if (+R.weight > 0) { it.uw = +R.weight; } }
+          if (R && String(R.spuNo || '') == it.spu) { it.uid = String(R.id || ''); it.uq = +R.qcImgQuantity || 0; if (+R.weight > 0) { it.uw = +R.weight; } it.uc = String(R.originCategoryNameEn || '').slice(0, 60); }
         }));
         if (!items.length) { say('Nichts gefunden.'); alert('HaulScale: Weder im Warenkorb noch im Lager Items gefunden.'); return; }
         say('Fertig – HaulScale wird geöffnet …');

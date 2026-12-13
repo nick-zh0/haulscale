@@ -264,9 +264,16 @@
     if (!todo.length) return '';
     const it = todo[0];
     const more = todo.length > 1 ? ` (noch ${todo.length})` : '';
+    if (chainActive()) {
+      return `<div class="card qc-run" role="status">
+      <p><strong>Weiter zu UUFinds: ${esc(it.name.slice(0, 40))}</strong>${todo.length > 1 ? ` · noch ${todo.length} Items` : ''}. Sobald die Seite offen ist, tippe dort auf dein Lesezeichen <b>HaulScale</b> – der Rest läuft von allein.</p>
+      <div class="qc-run-bar"><span></span></div>
+      <button type="button" class="text-btn" data-action="qc-stop">Stopp, Schätzung behalten</button>
+    </div>`;
+    }
     return `<div class="card qc-run">
       <p><strong>${todo.length === 1 ? '1 Item ist' : todo.length + ' Items sind'} nur geschätzt.</strong> Die echten Gewichte stehen bei den QC-Fotos auf UUFinds. Öffne die Seite, warte, bis die Fotos geladen sind, und tippe dort auf dein Lesezeichen <b>HaulScale</b>.</p>
-      <a class="btn primary wide" href="${esc(uuUrl(it))}">QC-Gewicht holen${more}<span class="qc-run-name">${esc(it.name.slice(0, 40))}</span></a>
+      <a class="btn primary wide" data-action="qc-start" href="${esc(uuUrl(it))}">QC-Gewicht holen${more}<span class="qc-run-name">${esc(it.name.slice(0, 40))}</span></a>
       <button type="button" class="text-btn" data-action="qc-skip" data-id="${esc(it.id)}">Dieses Item überspringen</button>
     </div>`;
   }
@@ -632,11 +639,13 @@
         Object.assign(ex, fields, { oopId });
         const src = srcOf(ex);
         if (realW > 0 && src !== 'manual') { if (src !== 'real') weighed++; Object.assign(ex, { weight: realW, weightSrc: 'real', weightReal: true, weightNote: '' }); }
-        else if (qcW > 0 && ['est', 'oop', 'qc'].includes(src)) Object.assign(ex, { weight: qcW, weightSrc: 'qc', weightReal: false, weightNote: qcNote });
+        else if (qcW > 0 && (['est', 'oop'].includes(src) || (src === 'qc' && !ex.qcPage))) Object.assign(ex, { weight: qcW, weightSrc: 'qc', weightReal: false, weightNote: qcNote });
         else if (oopW > 0 && src === 'est') Object.assign(ex, { weight: oopW, weightSrc: 'oop', weightReal: false, weightNote: oopNote });
         if (JSON.stringify([ex.removed, ex.price, ex.qty, ex.name, ex.variant, ex.stage, ex.weight]) !== before) updated++;
       } else {
-        const cat = guessCategory(fields.name + ' ' + fields.variant);
+        // Titel zuerst; passt nichts, hilft die Kategorie von UUFinds (z. B. "Men's Down Jackets").
+        let cat = guessCategory(fields.name + ' ' + fields.variant);
+        if (cat === 'other' && x.uc) cat = guessCategory(String(x.uc));
         const w = realW > 0 ? { weight: realW, weightSrc: 'real', weightReal: true, weightNote: '' }
           : qcW > 0 ? { weight: qcW, weightSrc: 'qc', weightReal: false, weightNote: qcNote }
           : oopW > 0 ? { weight: oopW, weightSrc: 'oop', weightReal: false, weightNote: oopNote }
@@ -682,18 +691,18 @@
   function applyQc(payload) {
     const spu = String(payload.spu || '');
     const list = (Array.isArray(payload.list) ? payload.list : []).map(q => ({ w: toGrams(q.w), c: String(q.c || ''), s: String(q.s || '') })).filter(q => q.w > 0).slice(0, 80);
-    const targets = state.items.filter(i => i.spu === spu && !i.removed && srcOf(i) !== 'real');
+    const targets = state.items.filter(i => i.spu === spu && !i.removed && !['real', 'manual'].includes(srcOf(i)));
     if (!targets.length) { toast('Dieses Produkt ist nicht in HaulScale – zuerst aus Oopbuy importieren.', 4500); return; }
     const msgs = [];
     for (const it of targets) {
       const pick = list.length ? pickQcWeight(it, list) : null;
       const w = pick ? pick.w : toGrams(payload.avg);
-      if (!w) continue;
-      Object.assign(it, { weight: w, weightSrc: 'qc', weightReal: false, weightNote: pick ? pick.note : 'UUFinds-QC-Durchschnitt' });
+      if (!w) { it.qcSkip = true; continue; } // nichts gefunden: im Durchlauf nicht nochmal anfahren
+      Object.assign(it, { weight: w, weightSrc: 'qc', weightReal: false, qcPage: true, qcSkip: false, weightNote: pick ? pick.note : 'UUFinds-QC-Durchschnitt' });
       msgs.push(`${it.name.slice(0, 30)}: ${weight(w)}`);
     }
     save(); render();
-    toast(msgs.length ? 'QC-Gewicht übernommen – ' + msgs.join(', ') : 'Keine passenden QC-Gewichte gefunden', 5000);
+    toast(msgs.length ? 'QC-Gewicht übernommen – ' + msgs.join(', ') : 'Keine QC-Gewichte auf UUFinds – Schätzung bleibt', 4000);
   }
 
   function checkHashImport() {
@@ -702,8 +711,38 @@
     history.replaceState(null, '', location.pathname + location.search);
     try {
       const data = JSON.parse(decodeURIComponent(m[2]));
-      if (m[1] === 'qc') applyQc(data); else applyImport(data);
+      if (m[1] === 'qc') applyQc(data);
+      else {
+        applyImport(data);
+        // Nach dem Oopbuy-Import automatisch durch die geschätzten Items auf UUFinds laufen.
+        if (state.items.some(needsQc)) sessionStorage.setItem(CHAIN_KEY, '1');
+      }
+      continueQcChain();
     } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 4500); }
+  }
+
+  /* QC-Durchlauf: HaulScale → UUFinds-Seite (dort Lesezeichen) → zurück → nächstes Item.
+     Die einzelnen Fotogewichte zeigt UUFinds nur auf der offenen Seite, darum braucht es dort einen Tipp. */
+  const CHAIN_KEY = 'haulscale:qcChain';
+  let chainTimer = null;
+  const chainActive = () => sessionStorage.getItem(CHAIN_KEY) === '1';
+  function stopQcChain() {
+    clearTimeout(chainTimer); chainTimer = null;
+    sessionStorage.removeItem(CHAIN_KEY);
+    render();
+  }
+  function continueQcChain() {
+    if (!chainActive()) return;
+    const next = state.items.find(needsQc);
+    if (!next) {
+      sessionStorage.removeItem(CHAIN_KEY);
+      render();
+      setTimeout(() => toast('Fertig – alle Gewichte so genau wie möglich', 4000), 1200);
+      return;
+    }
+    render();
+    clearTimeout(chainTimer);
+    chainTimer = setTimeout(() => { location.href = uuUrl(next); }, 2200);
   }
 
   /* ---------- exchange rate ---------- */
@@ -802,6 +841,8 @@
       const a = action.dataset.action;
       if (a === 'import') openImport();
       if (a === 'add-item') openItem(null);
+      if (a === 'qc-stop') stopQcChain();
+      if (a === 'qc-start') sessionStorage.setItem(CHAIN_KEY, '1');
       if (a === 'qc-skip') { const it = state.items.find(i => i.id === action.dataset.id); if (it) { it.qcSkip = true; save(); render(); } }
       if (a === 'purge') { state.items = state.items.filter(i => !i.removed); save(); render(); toast('Entfernte Items gelöscht'); }
     }
