@@ -218,6 +218,14 @@ b { font-weight: 600; }
 .empty p { margin: var(--g1) 0 var(--g4); color: var(--muted); font-size: 14px; }
 .empty .row { display: flex; gap: var(--g2); flex-wrap: wrap; }
 
+/* QC-Durchlauf: führt Item für Item zur UUFinds-Seite */
+.qc-run { padding: var(--g4); display: grid; gap: var(--g3); margin-bottom: var(--g4); border-color: var(--amber); }
+.qc-run p { margin: 0; font-size: 14px; color: var(--muted); }
+.qc-run p strong, .qc-run p b { color: var(--ink); }
+.qc-run .btn { flex-direction: column; gap: 2px; min-height: 52px; text-decoration: none; text-align: center; }
+.qc-run-name { font-weight: 400; font-size: 12px; opacity: 0.8; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qc-run .text-btn { justify-self: start; }
+
 /* ---------- forms ---------- */
 .settings { padding: var(--g2) var(--g4) var(--g4); display: grid; gap: var(--g4); }
 .field { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }

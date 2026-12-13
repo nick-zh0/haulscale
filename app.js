@@ -252,6 +252,25 @@
     </li>`;
   }
 
+  function uuUrl(it) {
+    const ch = it.ch === '1688' || /alibaba/i.test(it.ch || '') ? 'alibaba' : String(it.ch || 'weidian').toLowerCase();
+    return `https://www.uufinds.com/goodItemDetail/qc/${encodeURIComponent(it.uuId || it.spu)}?spuNo=${encodeURIComponent(it.spu)}&channel=${encodeURIComponent(ch)}`;
+  }
+  /* Items, die nur geschätzt sind, aber eine UUFinds-Seite haben: dort stehen die Gewichte der QC-Fotos. */
+  const needsQc = it => !it.removed && it.spu && !it.qcSkip && ['est', 'oop'].includes(srcOf(it));
+
+  function qcBanner(act) {
+    const todo = act.filter(needsQc);
+    if (!todo.length) return '';
+    const it = todo[0];
+    const more = todo.length > 1 ? ` (noch ${todo.length})` : '';
+    return `<div class="card qc-run">
+      <p><strong>${todo.length === 1 ? '1 Item ist' : todo.length + ' Items sind'} nur geschätzt.</strong> Die echten Gewichte stehen bei den QC-Fotos auf UUFinds. Öffne die Seite, warte, bis die Fotos geladen sind, und tippe dort auf dein Lesezeichen <b>HaulScale</b>.</p>
+      <a class="btn primary wide" href="${esc(uuUrl(it))}">QC-Gewicht holen${more}<span class="qc-run-name">${esc(it.name.slice(0, 40))}</span></a>
+      <button type="button" class="text-btn" data-action="qc-skip" data-id="${esc(it.id)}">Dieses Item überspringen</button>
+    </div>`;
+  }
+
   function renderItems(c) {
     const box = $('#items');
     if (!state.items.length) {
@@ -272,7 +291,7 @@
     const nQc = act.filter(i => ['oop', 'qc'].includes(srcOf(i))).length;
     $('#items-hint').textContent = nEst ? `${nEst} geschätzt${nQc ? ` · ${nQc} QC` : ''}` : nQc ? `${nQc} mit QC-Daten` : 'Alle Gewichte gemessen';
 
-    const out = [];
+    const out = [qcBanner(act)];
     const removed = state.items.filter(i => i.removed);
     for (const g of c.groups.values()) {
       if (!g.items.length) continue;
@@ -393,8 +412,7 @@
     origWeight = f.weight.value;
     const link = $('#item-uu-link');
     if (it && it.spu) {
-      const ch = it.ch === '1688' || /alibaba/i.test(it.ch || '') ? 'alibaba' : String(it.ch || 'weidian').toLowerCase();
-      link.href = `https://www.uufinds.com/goodItemDetail/qc/${encodeURIComponent(it.uuId || it.spu)}?spuNo=${encodeURIComponent(it.spu)}&channel=${encodeURIComponent(ch)}`;
+      link.href = uuUrl(it);
       link.textContent = srcOf(it) === 'real' ? 'QC-Fotos auf UUFinds ansehen' : 'QC-Gewicht von UUFinds holen';
       $("#item-uu-box").hidden = false;
     } else $("#item-uu-box").hidden = true;
@@ -784,6 +802,7 @@
       const a = action.dataset.action;
       if (a === 'import') openImport();
       if (a === 'add-item') openItem(null);
+      if (a === 'qc-skip') { const it = state.items.find(i => i.id === action.dataset.id); if (it) { it.qcSkip = true; save(); render(); } }
       if (a === 'purge') { state.items = state.items.filter(i => !i.removed); save(); render(); toast('Entfernte Items gelöscht'); }
     }
   });
